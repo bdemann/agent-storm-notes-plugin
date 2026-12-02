@@ -1,11 +1,38 @@
 {
     "name": "agent-storm-notes-plugin",
-    "private": true,
-    "type": "module",
-    "scripts": {
-        "build": "node build.mjs"
+    "version": "0.1.0",
+    "description": "Notes tabs for Agent Storm threads: a scratch pad saved to disk as you type, with optional vim keybindings and vimrc support.",
+    "keywords": [
+        "agent-storm",
+        "agent-storm-plugin",
+        "notes",
+        "vim",
+        "codemirror"
+    ],
+    "homepage": "https://github.com/bdemann/agent-storm-notes-plugin",
+    "bugs": {
+        "url": "https://github.com/bdemann/agent-storm-notes-plugin/issues"
     },
-    "dependencies": {
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/bdemann/agent-storm-notes-plugin.git"
+    },
+    "type": "module",
+    "bin": {
+        "agent-storm-notes-plugin": "bin/install.mjs"
+    },
+    "files": [
+        "bin",
+        "dist",
+        "README.md",
+        "LICENSE"
+    ],
+    "scripts": {
+        "build": "node build.mjs",
+        "prepack": "node build.mjs"
+    },
+    "devDependencies": {
         "@codemirror/commands": "^6.11.2",
         "@codemirror/lang-markdown": "^6.5.3",
         "@codemirror/language": "^6.13.1",
@@ -13,6 +40,11 @@
         "@codemirror/state": "^6.7.6",
         "@codemirror/view": "^6.44.2",
         "@lezer/highlight": "^1.2.5",
-        "@replit/codemirror-vim": "^6.4.0"
+        "@replit/codemirror-vim": "^6.4.0",
+        "esbuild": "0.28.2",
+        "object-shape-tester": "6.15.3"
+    },
+    "engines": {
+        "node": ">=22"
     }
 }

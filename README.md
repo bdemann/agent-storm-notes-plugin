@@ -29,42 +29,28 @@ Notes live in `~/.agent-storm/plugin-data/notes/notes/<hash>.md`. Line one is JS
 
 ## Install
 
-Needs Agent Storm 0.10.0 or newer, and a checkout of [agent-storm](https://github.com/electrovir/agent-storm) with its dependencies installed (`npm install` there), whose `esbuild` builds this plugin.
-
-1. Clone and build:
-
-    ```sh
-    git clone https://github.com/bdemann/agent-storm-notes-plugin.git
-    cd agent-storm-notes-plugin
-    npm install
-    node build.mjs <path to the agent-storm checkout>
-    # or: AGENT_STORM_CHECKOUT=<path> node build.mjs
-    ```
-
-2. Link the build into Agent Storm's plugins folder. The link's name must be the plugin's id, `notes`:
-
-    ```sh
-    mkdir -p ~/.agent-storm/plugins
-    ln -s "$PWD/dist" ~/.agent-storm/plugins/notes
-    ```
-
-3. In Agent Storm, open **Settings → Plugins** and approve **Notes**. Until then, its new-tab entry shows "(needs approval)".
-4. Open a **Notes** tab from a thread's new-tab menu.
-
-## Update
+Needs Agent Storm 0.10.0 or newer and Node 22 or newer.
 
 ```sh
-git pull
+npx agent-storm-notes-plugin
+```
+
+That copies the prebuilt plugin into `~/.agent-storm/plugins/notes`, or into the folder of the instance that `AGENT_STORM_DATA_DIR` or `AGENT_STORM_INSTANCE` picks. Then, in Agent Storm, open **Settings → Plugins** and approve **Notes**, and open a **Notes** tab from a thread's new-tab menu.
+
+To update, run `npx agent-storm-notes-plugin@latest`, then approve the new version in **Settings → Plugins**.
+
+To uninstall, run `npx agent-storm-notes-plugin uninstall`. Your notes stay in `~/.agent-storm/plugin-data/notes/` until you delete that folder.
+
+## Develop
+
+```sh
+git clone https://github.com/bdemann/agent-storm-notes-plugin.git
+cd agent-storm-notes-plugin
 npm install
-node build.mjs <path to the agent-storm checkout>
+npm run build
+ln -s "$PWD/dist" ~/.agent-storm/plugins/notes
 ```
 
-Agent Storm restarts the plugin when its files change. New code needs approving again in **Settings → Plugins**.
+Agent Storm restarts the plugin whenever `dist/` changes, so rebuild with `npm run build` and approve the new code in **Settings → Plugins**. With the link in place, `npx agent-storm-notes-plugin` won't replace it unless you pass `--force`.
 
-## Uninstall
-
-```sh
-rm ~/.agent-storm/plugins/notes
-```
-
-Your notes stay in `~/.agent-storm/plugin-data/notes/` until you delete that folder.
+`element-vir`, `vira`, `@agent-storm/common`, and `@agent-storm/core/frontend` aren't bundled: Agent Storm hands them to plugins at runtime. Everything else, CodeMirror and the vim mode included, is bundled into `dist/`.
