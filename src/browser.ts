@@ -15,7 +15,7 @@ import {defaultKeymap, history, historyKeymap, indentLess} from '@codemirror/com
 import {markdown} from '@codemirror/lang-markdown';
 import {HighlightStyle, syntaxHighlighting} from '@codemirror/language';
 import {highlightSelectionMatches, search, searchKeymap} from '@codemirror/search';
-import {Annotation, Compartment, EditorState, Transaction} from '@codemirror/state';
+import {Annotation, Compartment, EditorState, Prec, Transaction} from '@codemirror/state';
 import {drawSelection, EditorView, keymap, placeholder} from '@codemirror/view';
 import {tags} from '@lezer/highlight';
 import {css, defineElement, html, listen, nothing, Observable, onDomCreated} from 'element-vir';
@@ -41,6 +41,14 @@ import {
     resolveDisplayOptions,
     type DisplayOptions,
 } from './vim-config.js';
+import {
+    KeyBarMode,
+    pasteFromClipboard,
+    pressCtrlKey,
+    pressKey,
+    VirNotesKeyBar,
+    type KeyBarAction,
+} from './key-bar.js';
 
 const notesClient = createPluginApiClient(notesApi);
 
@@ -71,6 +79,18 @@ const notesSettings = definePluginSettings({
         description:
             "Applied in vim mode: its set options, map commands, and mapleader. Lines that can't work in a browser editor, like plugins and colors, are skipped and listed in the note's status bar. Empty for none.",
         default: defaultVimrcPath,
+    },
+    keyBar: {
+        kind: PluginSettingKind.Select,
+        label: 'Touch key bar',
+        description:
+            'Keys under a note for touch screens: paste, arrows, and Tab, plus Esc, Ctrl, and : in vim mode, or undo and redo without it.',
+        options: [
+            {value: KeyBarMode.Mobile, label: 'On phones and tablets'},
+            {value: KeyBarMode.Always, label: 'Always'},
+            {value: KeyBarMode.Never, label: 'Never'},
+        ],
+        default: KeyBarMode.Mobile,
     },
     isWrapped: {
         kind: PluginSettingKind.Boolean,
@@ -517,6 +537,7 @@ type EditorSettings = Readonly<{
     isVimEnabled: boolean;
     isWrapped: boolean;
     vimrcPath: string;
+    keyBar: string;
 }>;
 
 /** How often an open note reads the vimrc again, so edits to it show up without a reload. */
@@ -595,6 +616,8 @@ function createEditorView(
         save(): void;
         onEdit(text: string): void;
         onCursor(state: EditorState): void;
+        /** Typed text, before it's inserted. Returns true when it took the text instead. */
+        onTypedText(view: EditorView, text: string): boolean;
     }>,
 ) {
     return new EditorView({
@@ -633,6 +656,25 @@ function createEditorView(
                 /** Read-only until the note loads, so typing can't race the load. */
                 editableCompartment.of(createEditableExtension(false)),
                 placeholder('Notes for this chat. Saved to disk as you type.'),
+                EditorView.inputHandler.of((view, _from, _to, text) => params.onTypedText(view, text)),
+                /** Ahead of vim, which takes keys in normal mode before they become typed text. */
+                Prec.highest(
+                    EditorView.domEventHandlers({
+                        keydown(event, view) {
+                            if (
+                                event.key.length !== 1 ||
+                                event.ctrlKey ||
+                                event.metaKey ||
+                                event.altKey ||
+                                !params.onTypedText(view, event.key)
+                            ) {
+                                return false;
+                            }
+                            event.preventDefault();
+                            return true;
+                        },
+                    }),
+                ),
                 notesTheme,
                 EditorView.updateListener.of((update) => {
                     if (
@@ -689,6 +731,7 @@ const VirNotesPluginPane = defineElement<{
     openNote: (noteId: string) => void;
     /** Closes this note's tab. */
     close: () => void;
+    isMobile: boolean;
 }>()({
     tagName: 'vir-notes-plugin-pane',
     styles: css`
@@ -839,6 +882,8 @@ const VirNotesPluginPane = defineElement<{
             cursor: {line: 1, column: 1, selected: 0},
             charCount: 0,
             isClosedNotesOpen: false,
+            /** The key bar's Ctrl, waiting for the next typed letter. */
+            isCtrlArmed: false,
             /** Bumped when vim's options, vimrc, or message change, to redraw with them. */
             vimRevision: 0,
             /** Mutated directly, since none of it is rendered. */
@@ -850,6 +895,8 @@ const VirNotesPluginPane = defineElement<{
                 /** The newest `close` input, for the editor view's callbacks. */
                 close: (() => undefined) as () => void,
                 removeVimListener: undefined as undefined | (() => void),
+                /** Mirrors `isCtrlArmed` for the editor view's input handler. */
+                isCtrlArmed: false,
                 messageTimer: undefined as ReturnType<typeof setTimeout> | undefined,
             },
         };
@@ -914,6 +961,36 @@ const VirNotesPluginPane = defineElement<{
                 charCount: editorState.doc.length,
             });
         }
+
+        function setCtrlArmed(isCtrlArmed: boolean) {
+            holder.isCtrlArmed = isCtrlArmed;
+            updateState({isCtrlArmed});
+        }
+
+        function handleKeyBarAction(action: KeyBarAction) {
+            const view = holder.view;
+            if (!view) {
+                return;
+            }
+            if (action.kind === 'ctrl') {
+                setCtrlArmed(!holder.isCtrlArmed);
+                return;
+            }
+            setCtrlArmed(false);
+            if (action.kind === 'key') {
+                pressKey(view, action.typed);
+            } else if (action.kind === 'command') {
+                action.run(view);
+            } else {
+                pasteFromClipboard(view).catch((error: unknown) => {
+                    alert(`Couldn't read the clipboard: ${String(error)}`);
+                });
+            }
+        }
+
+        const isKeyBarShown =
+            settings.keyBar === KeyBarMode.Always ||
+            (settings.keyBar === KeyBarMode.Mobile && inputs.isMobile);
 
         async function deleteThisNote() {
             const editor = holder.editor;
@@ -1045,6 +1122,14 @@ const VirNotesPluginPane = defineElement<{
                             holder.editor?.handleEdit(text);
                         },
                         onCursor: updateCursor,
+                        onTypedText(editorView, text) {
+                            if (!holder.isCtrlArmed || text.length !== 1) {
+                                return false;
+                            }
+                            setCtrlArmed(false);
+                            pressCtrlKey(editorView, text.toLowerCase());
+                            return true;
+                        },
                     });
                     holder.view = view;
                     holder.appliedConfig = config;
@@ -1107,6 +1192,15 @@ const VirNotesPluginPane = defineElement<{
                     Delete
                 </button>
             </div>
+            ${isKeyBarShown
+                ? html`
+                      <${VirNotesKeyBar.assign({
+                          isVimEnabled: settings.isVimEnabled,
+                          isCtrlArmed: state.isCtrlArmed,
+                          onAction: handleKeyBarAction,
+                      })}></${VirNotesKeyBar}>
+                  `
+                : nothing}
         `;
     },
 });
@@ -1248,6 +1342,7 @@ const notesPane: PaneDefinition<typeof notesTabStateShape> = {
                     noteId: params.tabState.noteId,
                 }),
                 context: params.context,
+                isMobile: params.isMobile,
                 closedNotes: findClosedNotes(params),
                 openNote(noteId) {
                     void params.openNewTab({

@@ -8,6 +8,10 @@ A **Notes** tab for Agent Storm threads: a plain-text scratch pad you can keep o
 -   Notes follow their tabs: archiving a thread keeps them, and they come back with it. When their folder is gone, such as a deleted worktree, they move to the `trash` folder below, like the app drops that folder's tabs. So do notes whose text you cleared. The trash empties itself after 30 days.
 -   The editor is CodeMirror with light markdown highlighting. Tab inserts a tab character, Ctrl/Cmd+S saves right away, and Ctrl/Cmd+F searches.
 
+## Touch key bar
+
+On phones and tablets, a bar of keys sits under each note, like the terminal's: paste, the arrows, and Tab, plus undo and redo, or in vim mode **esc**, a sticky **ctrl** that applies to the next letter you type (`<C-d>`, `<C-u>`, `<C-r>`, `<C-a>`, …), and **:** for the command line. Taps never take focus from the note, so the keyboard stays up. **Touch key bar** in Settings → Plugins → Notes shows it on phones and tablets (the default), always, or never.
+
 ## Vim
 
 Settings → Plugins → Notes has **Vim keybindings** (off by default, from `@replit/codemirror-vim`), **Vimrc file** (default `~/.vimrc`), and **Wrap lines**.
