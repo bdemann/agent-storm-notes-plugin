@@ -3,13 +3,13 @@ import {
     createPluginApiClient,
     definePlugin,
     definePluginSettings,
-    findExtensionRun,
     PaneMounting,
     PluginSettingKind,
     type AppContext,
     type PaneDefinition,
     type PaneGroupExtension,
     type PaneGroupView,
+    type PaneRenderParams,
 } from '@agent-storm/core/frontend';
 import {defaultKeymap, history, historyKeymap, indentLess} from '@codemirror/commands';
 import {markdown} from '@codemirror/lang-markdown';
@@ -922,7 +922,7 @@ const VirNotesPluginPane = defineElement<{
         state.holder.removeVimListener?.();
         clearTimeout(state.holder.messageTimer);
     },
-    render({inputs, state, updateState}) {
+    render({inputs, state, updateState, host}) {
         const holder = state.holder;
         holder.close = inputs.close;
         if (holder.editor && !isSameNote(holder.editor.key, inputs.noteKey)) {
@@ -1106,44 +1106,64 @@ const VirNotesPluginPane = defineElement<{
             `;
         }
 
+        /**
+         * Builds the editor in `container`. Also runs after a moved tab re-attaches: the app moves
+         * a tab by detaching and re-attaching its pane, which resets this element's state and
+         * destroys the old editor while keeping the container, so `onDomCreated` doesn't run again.
+         */
+        function createView(container: HTMLElement) {
+            if (holder.view) {
+                return;
+            }
+            container.replaceChildren();
+            const view = createEditorView({
+                parent: container,
+                isVimEnabled: settings.isVimEnabled,
+                displayOptions,
+                save,
+                onEdit(text) {
+                    holder.editor?.handleEdit(text);
+                },
+                onCursor: updateCursor,
+                onTypedText(editorView, text) {
+                    if (!holder.isCtrlArmed || text.length !== 1) {
+                        return false;
+                    }
+                    setCtrlArmed(false);
+                    pressCtrlKey(editorView, text.toLowerCase());
+                    return true;
+                },
+            });
+            holder.view = view;
+            holder.appliedConfig = config;
+            registerEditorActions(view, {
+                save,
+                close() {
+                    /** Let a `:wq` save start before the tab closes. */
+                    setTimeout(() => holder.close());
+                },
+            });
+            holder.editor?.attach(view);
+            if (settings.isVimEnabled) {
+                syncVimrc(view, settings.vimrcPath);
+            }
+        }
+
+        if (!holder.view) {
+            /** After this render, so a re-attached pane's container is in place. */
+            queueMicrotask(() => {
+                const container = host.shadowRoot?.querySelector('.editor');
+                if (container instanceof HTMLElement && host.isConnected) {
+                    createView(container);
+                }
+            });
+        }
+
         return html`
             <div
                 class="editor"
                 ${onDomCreated((element) => {
-                    if (holder.view) {
-                        return;
-                    }
-                    const view = createEditorView({
-                        parent: element as HTMLElement,
-                        isVimEnabled: settings.isVimEnabled,
-                        displayOptions,
-                        save,
-                        onEdit(text) {
-                            holder.editor?.handleEdit(text);
-                        },
-                        onCursor: updateCursor,
-                        onTypedText(editorView, text) {
-                            if (!holder.isCtrlArmed || text.length !== 1) {
-                                return false;
-                            }
-                            setCtrlArmed(false);
-                            pressCtrlKey(editorView, text.toLowerCase());
-                            return true;
-                        },
-                    });
-                    holder.view = view;
-                    holder.appliedConfig = config;
-                    registerEditorActions(view, {
-                        save,
-                        close() {
-                            /** Let a `:wq` save start before the tab closes. */
-                            setTimeout(() => holder.close());
-                        },
-                    });
-                    holder.editor?.attach(view);
-                    if (settings.isVimEnabled) {
-                        syncVimrc(view, settings.vimrcPath);
-                    }
+                    createView(element as HTMLElement);
                 })}
             ></div>
             ${renderClosedNotes()}
@@ -1277,18 +1297,27 @@ const savedNotesExtension: PaneGroupExtension<undefined, Observable<SavedNotesLi
             });
             return run;
         },
+        /** Runs inside the pane group's render, like the pane's `render`, so it must not throw. */
         sync({run, view}) {
-            const scope = view.scope || '';
-            const current = run.value;
-            if (
-                current.folder !== view.folder ||
-                current.scope !== scope ||
-                Date.now() - current.fetchedAt > listMaxAgeMs
-            ) {
-                refresh(run, view.folder, scope);
+            try {
+                syncSavedNotes(run, view);
+            } catch (error) {
+                console.error(error);
             }
         },
     };
+
+    function syncSavedNotes(run: Observable<SavedNotesList>, view: PaneGroupView) {
+        const scope = view.scope || '';
+        const current = run.value;
+        if (
+            current.folder !== view.folder ||
+            current.scope !== scope ||
+            Date.now() - current.fetchedAt > listMaxAgeMs
+        ) {
+            refresh(run, view.folder, scope);
+        }
+    }
 })();
 
 /** The pane group's saved notes that none of its tabs show, newest first. */
@@ -1301,7 +1330,12 @@ function findClosedNotes(view: PaneGroupView) {
                 return typeof noteId === 'string' && noteId ? noteId : tab.id;
             }),
     );
-    const list = findExtensionRun(view, savedNotesExtension).value;
+    /** Read without `findExtensionRun`, which throws, taking the whole pane group down with it. */
+    const run = view.extensionRuns[savedNotesExtension.id] as Observable<SavedNotesList> | undefined;
+    if (!run) {
+        return [];
+    }
+    const list = run.value;
     return list.folder === view.folder && list.scope === (view.scope || '')
         ? list.notes.filter((note) => !openNoteIds.has(note.noteId))
         : [];
@@ -1332,32 +1366,49 @@ const notesPane: PaneDefinition<typeof notesTabStateShape> = {
     isAvailable() {
         return true;
     },
+    /**
+     * Runs inside the pane group's own render, where an error would replace every tab of the group
+     * with the error's text. So a failure here shows only in this tab.
+     */
     render(params) {
-        return html`
-            <${VirNotesPluginPane.assign({
-                noteKey: findNoteKey({
-                    folder: params.folder,
-                    scope: params.scope,
-                    tabId: params.tabId,
-                    noteId: params.tabState.noteId,
-                }),
-                context: params.context,
-                isMobile: params.isMobile,
-                closedNotes: findClosedNotes(params),
-                openNote(noteId) {
-                    void params.openNewTab({
-                        kind: notesPluginId,
-                        groupId: findGroupId(params, params.tabId),
-                        state: {noteId},
-                    });
-                },
-                close() {
-                    params.writeLayout((current) => closeTab(current, params.tabId));
-                },
-            })}></${VirNotesPluginPane}>
-        `;
+        try {
+            return renderNotesPane(params);
+        } catch (error) {
+            console.error(error);
+            return html`
+                <div style="padding: 12px; color: #f85149;">
+                    The note couldn't show: ${error instanceof Error ? error.message : String(error)}
+                </div>
+            `;
+        }
     },
 };
+
+function renderNotesPane(params: PaneRenderParams<typeof notesTabStateShape>) {
+    return html`
+        <${VirNotesPluginPane.assign({
+            noteKey: findNoteKey({
+                folder: params.folder,
+                scope: params.scope,
+                tabId: params.tabId,
+                noteId: params.tabState.noteId,
+            }),
+            context: params.context,
+            isMobile: params.isMobile,
+            closedNotes: findClosedNotes(params),
+            openNote(noteId) {
+                void params.openNewTab({
+                    kind: notesPluginId,
+                    groupId: findGroupId(params, params.tabId),
+                    state: {noteId},
+                });
+            },
+            close() {
+                params.writeLayout((current) => closeTab(current, params.tabId));
+            },
+        })}></${VirNotesPluginPane}>
+    `;
+}
 
 export default definePlugin({
     id: notesPluginId,

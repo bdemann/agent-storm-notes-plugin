@@ -1,6 +1,6 @@
 {
     "name": "agent-storm-notes-plugin",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "description": "Notes tabs for Agent Storm threads: a scratch pad saved to disk as you type, with optional vim keybindings and vimrc support.",
     "keywords": [
         "agent-storm",
