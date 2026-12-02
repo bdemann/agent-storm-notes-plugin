@@ -1,0 +1,16 @@
+{
+    "id": "notes",
+    "name": "Notes",
+    "description": "Scratch-pad tabs for jotting notes beside a chat, saved to disk as you type.",
+    "browserEntry": "browser.js",
+    "serverEntry": "server.js",
+    "coreVersionRange": ">=0.10.0",
+    "panes": [
+        {
+            "id": "notes",
+            "label": "Notes",
+            "icon": "LucideNotebookPenIcon"
+        }
+    ],
+    "activities": []
+}
