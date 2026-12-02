@@ -27,12 +27,44 @@ Settings → Plugins → Notes has **Vim keybindings** (off by default, from `@r
 
 Notes live in `~/.agent-storm/plugin-data/notes/notes/<hash>.md`. Line one is JSON (folder, scope, note id, save time). Everything after it is your text, unchanged, so `cat` or `grep` work on it even if Agent Storm won't start.
 
-## Build
+## Install
+
+Needs Agent Storm 0.10.0 or newer, and a checkout of [agent-storm](https://github.com/electrovir/agent-storm) with its dependencies installed (`npm install` there), whose `esbuild` builds this plugin.
+
+1. Clone and build:
+
+    ```sh
+    git clone https://github.com/bdemann/agent-storm-notes-plugin.git
+    cd agent-storm-notes-plugin
+    npm install
+    node build.mjs <path to the agent-storm checkout>
+    # or: AGENT_STORM_CHECKOUT=<path> node build.mjs
+    ```
+
+2. Link the build into Agent Storm's plugins folder. The link's name must be the plugin's id, `notes`:
+
+    ```sh
+    mkdir -p ~/.agent-storm/plugins
+    ln -s "$PWD/dist" ~/.agent-storm/plugins/notes
+    ```
+
+3. In Agent Storm, open **Settings → Plugins** and approve **Notes**. Until then, its new-tab entry shows "(needs approval)".
+4. Open a **Notes** tab from a thread's new-tab menu.
+
+## Update
 
 ```sh
+git pull
 npm install
-node build.mjs <path to an agent-storm checkout with node_modules>
-# or: AGENT_STORM_CHECKOUT=<path> node build.mjs
+node build.mjs <path to the agent-storm checkout>
 ```
 
-`~/.agent-storm/plugins/notes` is a symlink to `dist/`. Agent Storm restarts the plugin when its files change.
+Agent Storm restarts the plugin when its files change. New code needs approving again in **Settings → Plugins**.
+
+## Uninstall
+
+```sh
+rm ~/.agent-storm/plugins/notes
+```
+
+Your notes stay in `~/.agent-storm/plugin-data/notes/` until you delete that folder.
